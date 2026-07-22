@@ -2139,8 +2139,12 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--http":
         transport = "streamable-http"
         # For HTTP transport, configure headers for 2025-06-18 spec
-        mcp.settings.host = "127.0.0.1"
+        # mcp.settings.host = "127.0.0.1"
+        mcp.settings.host = "0.0.0.0"
         mcp.settings.port = 8000
         mcp.settings.mount_path = "/mcp"
+        # NEU: host.docker.internal als erlaubten Host zulassen (DNS-Rebinding-Schutz)
+        mcp.settings.transport_security.allowed_hosts = ["host.docker.internal:8000", "localhost:8000", "127.0.0.1:8000"]
+        mcp.settings.transport_security.allowed_origins = ["*"]
         
     mcp.run(transport=transport)
