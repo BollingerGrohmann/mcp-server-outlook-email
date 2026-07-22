@@ -178,7 +178,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     return subfolder
                 # Handle common variations
                 name_lower = subfolder.Name.lower()
-                if folder_name == "Inbox" and name_lower in ['inbox', 'boite de reception']:
+                if folder_name == "Inbox" and name_lower in ['inbox', 'boite de reception', 'posteingang']:
                     return subfolder
                 if folder_name == "Sent Items" and name_lower in ['sent items', 'sent']:
                     return subfolder
@@ -280,14 +280,33 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     if not folder_id:
                         continue
 
+
+
+
                     # Try GetDefaultFolder, verify it's in the correct store
+                    # folder = None
+                    # try:
+                    #     temp_folder = store.GetDefaultFolder(folder_id)
+                    #     # Verify the folder belongs to this store (not a different account)
+                    #     if self._is_folder_in_store(temp_folder, store):
+                    #         folder = temp_folder
+                    # except Exception:
+                    #     pass
+
+                    # CLAUDE'S FIX --------------->
                     folder = None
                     try:
-                        temp_folder = store.GetDefaultFolder(folder_id)
-                        if self._is_folder_in_store(temp_folder, store):
-                            folder = temp_folder
+                        try:
+                            mapi_store = store.Store  # root Folder -> its Store
+                        except Exception:
+                            mapi_store = store  # already a Store
+                        folder = mapi_store.GetDefaultFolder(folder_id)
                     except Exception:
-                        pass
+                        folder = None
+                    # <------------------------ FIX END
+
+
+
 
                     # Fallback to name lookup
                     if folder is None:

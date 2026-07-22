@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "outlook-email": {
+      "command": "python",
+      "args": ["src/mcp_server.py"],
+      "env": {
+        "MONGODB_URI": "mongodb://localhost:27017/MCP?authSource=admin",
+        "SQLITE_DB_PATH": "C:/outlookMCP/emails.db",
+        "EMBEDDING_BASE_URL": "http://localhost:11434",
+        "EMBEDDING_MODEL": "nomic-embed-text",
+        "COLLECTION_NAME": "outlook-emails",
+        "OUTLOOK_PROVIDER": "windows",
+        "LOCAL_TIMEZONE": "Europe/Berlin"
+      }
+    }
+  }
+}
