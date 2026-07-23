@@ -1,4 +1,13 @@
 #!/usr/bin/env python3
+# ============================================================================
+# PATCHED FILE - Outlook Email MCP kit v2.4
+# Base: Cam10001110101/mcp-server-outlook-email @ commit 2c546df (2026-01-25)
+# Search for "PATCH v2.1" to see the change.
+# Change: native Streamable HTTP for a containerized OpenWebUI -- bind 0.0.0.0
+#         and whitelist host.docker.internal for the Host-header (DNS-rebinding)
+#         check. Only affects the `--http` path; inert for stdio/mcpo use.
+# Apply by copying patched-files/src/ over your repo clone's src/ (overwrite).
+# ============================================================================
 import os
 import sys
 import logging
@@ -2139,12 +2148,22 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--http":
         transport = "streamable-http"
         # For HTTP transport, configure headers for 2025-06-18 spec
-        # mcp.settings.host = "127.0.0.1"
+        # ===== PATCH v2.1 (native Streamable HTTP for containerized OpenWebUI) =====
+        # Original bound to 127.0.0.1, which a container (OpenWebUI) can't reach.
+        # Bind on all interfaces and allow the container->host hostname through the
+        # Streamable-HTTP DNS-rebinding (Host header) protection. Otherwise requests
+        # arriving as Host: host.docker.internal:8000 are rejected with 421.
+        from mcp.server.transport_security import TransportSecuritySettings
         mcp.settings.host = "0.0.0.0"
         mcp.settings.port = 8000
         mcp.settings.mount_path = "/mcp"
-        # NEU: host.docker.internal als erlaubten Host zulassen (DNS-Rebinding-Schutz)
-        mcp.settings.transport_security.allowed_hosts = ["host.docker.internal:8000", "localhost:8000", "127.0.0.1:8000"]
-        mcp.settings.transport_security.allowed_origins = ["*"]
+        sec = mcp.settings.transport_security or TransportSecuritySettings()
+        # host.docker.internal -> COM variants (server on host reached from a container);
+        # mcp:8000 -> graph-api variant (native server container is named "mcp");
+        # localhost/127.0.0.1 -> local testing.
+        sec.allowed_hosts = ["host.docker.internal:8000", "localhost:8000", "127.0.0.1:8000", "mcp:8000"]
+        sec.allowed_origins = ["*"]
+        mcp.settings.transport_security = sec
+        # ===== END PATCH v2.1 =====
         
     mcp.run(transport=transport)

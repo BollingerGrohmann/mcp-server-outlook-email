@@ -2,29 +2,34 @@
 Windows Outlook connector using COM automation via pywin32.
 
 # ============================================================================
-# PATCHED FILE — Outlook Email MCP kit v2.1
+# PATCHED FILE - Outlook Email MCP kit v2.4
 # Base: Cam10001110101/mcp-server-outlook-email @ commit 2c546df (2026-01-25)
-# Search this file for "PATCH v2.0" / "PATCH v2.1" to see every change.
+# Search for "PATCH v2.1" (Bug #3) and "PATCH v2.2" (new here) to see changes.
 #
-# v2.0 — Bug #3 (localized/German Outlook folder names): default folders are
-#        resolved via the Store object (language-independent), with German
-#        names added to the name-lookup fallback.
+# v2.1 - Bug #3 (localized/German Outlook folder names): default folders are
+#        resolved via the Store object (language-independent) plus German names
+#        in the fallback.
 #
-# v2.1 — Bug #4 (wrong store resolved): account->store resolution no longer uses
+# v2.2 - Bug #4 (wrong store resolved): account->store resolution no longer uses
 #        loose substring matching (which wrongly matched the "Öffentliche Ordner
 #        - <smtp>" Public Folders pseudo-store before the real mailbox, yielding
-#        "No emails found"). It now resolves via account.DeliveryStore, with an
-#        EXACT-name fallback that skips Public Folders stores.
-#      — Bug #5 (shared/secondary mailboxes invisible): mailboxes added under
+#        "No emails found in any mailbox"). It now resolves via
+#        account.DeliveryStore, with an EXACT-name fallback that skips Public
+#        Folders stores.
+#      - Bug #5 (shared/secondary mailboxes invisible): mailboxes added under
 #        another account's settings attach to the profile as Stores, not
 #        Accounts, so Session.Accounts never saw them. get_mailboxes()/
 #        get_mailbox() now also enumerate Namespace.Stores (real mail stores
 #        only) and carry the Store in MailboxInfo.raw_handle.
-#      — Bonus: corrected OlAccountType mapping in _get_account_type (Exchange
-#        accounts report type 0 and were previously labelled "unknown").
+#      - Bonus (Bug #7): corrected OlAccountType mapping in _get_account_type
+#        (Exchange/M365 accounts report type 0 and were labelled "unknown").
+#
+# v2.4 - Non-ASCII normalization: comparison strings use \u00f6 escapes
+#        (encoding-proof); the "Oe" transliteration in prose is replaced with
+#        the real "Ö". Behaviour is unchanged (\u00f6 == literal ö).
 #
 # See docs/original-repo-bugs.md.
-# To apply: copy patched-files/src/ over your repo clone's src/ (overwrite).
+# Apply by copying patched-files/src/ over your repo clone's src/ (overwrite).
 # ============================================================================
 
 This is a refactored version of the original OutlookConnector.py that implements
@@ -132,7 +137,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
         except Exception as e:
             logger.error(f"Error getting mailboxes: {e}")
 
-        # ===== PATCH v2.1 (Bug #5): also expose shared/secondary mailboxes =====
+        # ===== PATCH v2.2 (Bug #5): also expose shared/secondary mailboxes =====
         # A mailbox added under another account's settings attaches to the profile
         # as an extra *Store* (Namespace.Stores), NOT as an Account, so the loop
         # above never sees it. Enumerate real mail stores not already covered by
@@ -157,7 +162,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     seen_store_ids.add(store_id)
         except Exception as e:
             logger.error(f"Error enumerating shared mailbox stores: {e}")
-        # ===== END PATCH v2.1 =====
+        # ===== END PATCH v2.2 =====
 
         return mailboxes
 
@@ -181,7 +186,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
         except Exception as e:
             logger.error(f"Error getting mailbox '{name}': {e}")
 
-        # ===== PATCH v2.1 (Bug #5): match shared/secondary mailboxes (Stores) =====
+        # ===== PATCH v2.2 (Bug #5): match shared/secondary mailboxes (Stores) =====
         try:
             for store in self._enumerate_mail_stores():
                 if store.DisplayName.lower() == name_lower:
@@ -194,19 +199,19 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     )
         except Exception as e:
             logger.error(f"Error getting shared mailbox '{name}': {e}")
-        # ===== END PATCH v2.1 =====
+        # ===== END PATCH v2.2 =====
 
         return None
 
     def _enumerate_mail_stores(self) -> List[object]:
         """
-        Return Store objects that expose a real mail Inbox (PATCH v2.1, Bug #5).
+        Return Store objects that expose a real mail Inbox (PATCH v2.2, Bug #5).
 
         This is how shared/secondary mailboxes are discovered: they exist as
         Stores rather than Accounts. We filter out non-mail stores:
-          - Public Folders ("Öffentliche Ordner - ...") — GetDefaultFolder(6)
+          - Public Folders ("Öffentliche Ordner - ...") -- GetDefaultFolder(6)
             raises "object not found" on them, and their name is skipped too;
-          - internet-calendar / non-Exchange stores that have no usable Inbox.
+          - internet-calendar / non-Exchange stores with no usable Inbox.
         A store qualifies iff GetDefaultFolder(olFolderInbox=6) returns a folder.
         """
         result = []
@@ -222,7 +227,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     sname = store.DisplayName.lower()
                 except Exception:
                     sname = ""
-                if sname.startswith("öffentliche ordner") or sname.startswith("public folders"):
+                if sname.startswith("\u00f6ffentliche ordner") or sname.startswith("public folders"):
                     continue
 
                 # Authoritative test: does it have a real default Inbox?
@@ -241,11 +246,11 @@ class WindowsOutlookConnector(OutlookConnectorBase):
         """Determine the account type from the COM Account object."""
         try:
             account_type = getattr(account, 'AccountType', None)
-            # ===== PATCH v2.1: correct OlAccountType mapping =====
+            # ===== PATCH v2.2 (Bug #7): correct OlAccountType mapping =====
             # OlAccountType: olExchange=0, olImap=1, olPop3=2, olHttp=3,
             #                olEas=4, olOtherAccount=5.
             # The original mapping used the wrong values and returned "unknown"
-            # for Exchange/M365 accounts (which report type 0 — confirmed in the
+            # for Exchange/M365 accounts (which report type 0 -- confirmed in the
             # live profile dump).
             mapping = {
                 0: "exchange",      # olExchange (incl. Microsoft 365)
@@ -256,25 +261,25 @@ class WindowsOutlookConnector(OutlookConnectorBase):
             }
             if account_type in mapping:
                 return mapping[account_type]
-            # ===== END PATCH v2.1 =====
+            # ===== END PATCH v2.2 =====
         except Exception:
             pass
         return "unknown"
 
     def _get_store_for_account(self, account) -> Optional[object]:
-        """Resolve the MAPI store for a mailbox handle (PATCH v2.1)."""
+        """Resolve the MAPI store for a mailbox handle (PATCH v2.2)."""
         if not self.outlook:
             return None
 
-        # ===== PATCH v2.1 (Bug #5): raw_handle may already BE a Store =====
+        # ===== PATCH v2.2 (Bug #5): raw_handle may already BE a Store =====
         # Shared-mailbox MailboxInfos carry a Store (not an Account) in
         # raw_handle. A Store exposes GetDefaultFolder/ExchangeStoreType; an
         # Account does not. If we were handed a Store, use it directly.
         if hasattr(account, 'GetDefaultFolder') or hasattr(account, 'ExchangeStoreType'):
             return account
-        # ===== END PATCH v2.1 (Bug #5) =====
+        # ===== END PATCH v2.2 (Bug #5) =====
 
-        # ===== PATCH v2.1 (Bug #4): resolve via DeliveryStore, not substrings ==
+        # ===== PATCH v2.2 (Bug #4): resolve via DeliveryStore, not substrings ==
         # The old code matched account<->store with loose substring rules, e.g.
         #     account_smtp in store_name
         # which matched the Public Folders pseudo-store
@@ -297,7 +302,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
         try:
             for store in self.outlook.Folders:
                 store_name = store.Name.lower()
-                if store_name.startswith("öffentliche ordner") or store_name.startswith("public folders"):
+                if store_name.startswith("\u00f6ffentliche ordner") or store_name.startswith("public folders"):
                     continue
                 if store_name == account_name:
                     return store
@@ -305,7 +310,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     return store
         except Exception:
             pass
-        # ===== END PATCH v2.1 (Bug #4) =====
+        # ===== END PATCH v2.2 (Bug #4) =====
 
         return None
 
@@ -314,7 +319,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
         if not store:
             return None
 
-        # ===== PATCH v2.1: accept either a root Folder (.Folders) or a Store =====
+        # ===== PATCH v2.2: accept either a root Folder (.Folders) or a Store =====
         # _get_store_for_account can now return a Store object (DeliveryStore or a
         # shared-mailbox Store), which has no .Folders; use its root folder then.
         try:
@@ -324,7 +329,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                 folders = store.GetRootFolder().Folders
             except Exception:
                 return None
-        # ===== END PATCH v2.1 =====
+        # ===== END PATCH v2.2 =====
 
         try:
             for subfolder in folders:
@@ -332,14 +337,14 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     return subfolder
                 # Handle common variations
                 name_lower = subfolder.Name.lower()
-                # ===== PATCH v2.0 (Bug #3): added German folder names =====
+                # ===== PATCH v2.1 (Bug #3): added German folder names =====
                 if folder_name == "Inbox" and name_lower in ['inbox', 'boite de reception', 'posteingang']:
                     return subfolder
                 if folder_name == "Sent Items" and name_lower in ['sent items', 'sent', 'gesendete elemente', 'gesendete objekte']:
                     return subfolder
-                if folder_name == "Deleted Items" and name_lower in ['deleted items', 'trash', 'gelöschte elemente', 'gelöschte objekte']:
+                if folder_name == "Deleted Items" and name_lower in ['deleted items', 'trash', 'gel\u00f6schte elemente', 'gel\u00f6schte objekte']:
                     return subfolder
-                # ===== END PATCH v2.0 =====
+                # ===== END PATCH v2.1 =====
         except Exception:
             pass
         return None
@@ -436,20 +441,18 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     if not folder_id:
                         continue
 
-                    # ===== PATCH v2.0 (Bug #3: localized folder names) =====
-                    # Original code called store.GetDefaultFolder(folder_id) directly.
-                    # `store` here can be a *root Folder* (from Namespace.Folders), which
-                    # has no GetDefaultFolder method, so it always fell through to the
-                    # name lookup below -- which only knew English/French names and thus
-                    # failed on German Outlook (Posteingang / Gesendete Elemente).
-                    # Fix: resolve the default folder via the *Store* object, which is
-                    # language-independent (GetDefaultFolder resolves by folder TYPE).
+                    # ===== PATCH v2.1 (Bug #3: localized folder names) =====
+                    # Original called store.GetDefaultFolder(folder_id) directly, but
+                    # `store` is often a root Folder (no GetDefaultFolder), so it fell
+                    # through to a name lookup that only knew English/French -> German
+                    # Outlook (Posteingang / Gesendete Elemente) matched nothing.
+                    # Fix: resolve via the Store object (by folder TYPE, language-neutral).
                     folder = None
                     try:
                         try:
                             mapi_store = store.Store   # root Folder -> its Store
                         except Exception:
-                            mapi_store = store         # already a Store (e.g. DeliveryStore)
+                            mapi_store = store         # already a Store
                         folder = mapi_store.GetDefaultFolder(folder_id)
                     except Exception:
                         folder = None
@@ -457,7 +460,7 @@ class WindowsOutlookConnector(OutlookConnectorBase):
                     # Fallback to name lookup (renamed folders / edge cases)
                     if folder is None:
                         folder = self._get_folder_by_name(store, folder_name)
-                    # ===== END PATCH v2.0 =====
+                    # ===== END PATCH v2.1 =====
 
                     if folder is None:
                         continue
